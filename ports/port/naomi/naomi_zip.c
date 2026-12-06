@@ -124,6 +124,12 @@ int naomi_zip_has(const NAOMI_ZIP* z, const char* name, uint32_t size) {
     return e != NULL && get32(e + 24) == size && (get16(e + 10) == 0 || get16(e + 10) == 8);
 }
 
+/* the member's CRC-32 as the directory gives it, or 0 when it isn't there */
+uint32_t naomi_zip_crc(const NAOMI_ZIP* z, const char* name) {
+    const uint8_t* e = entry(z, name);
+    return e != NULL ? get32(e + 16) : 0;
+}
+
 /* inflate */
 
 static int need(INPUT* in, uint32_t n) {

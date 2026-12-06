@@ -40,6 +40,14 @@ typedef struct {
 
 extern const HOST_RELOC host_reloc[];
 
+/* the C's data the host finds by its address in the program (port/data/places_PROGRAM.txt, gen_host.py) */
+typedef struct {
+    uint32_t address;
+    char* at;
+} HOST_PLACE;
+
+extern const HOST_PLACE host_place[];
+
 /* .data and .bss, between port/game/span_begin.c and span_end.c */
 typedef struct {
     char* data;
@@ -60,6 +68,7 @@ typedef struct HOST_PROGRAM {
     int test;                       /* the arcade's test program */
     int (*team)(int side, int after);   /* the Dreamcast's: side's team member after the one fighting (0 that one),
                                            its character, or -1 (port/dc/dc_team.c); NULL in the others */
+    const HOST_PLACE* place;        /* ended by a 0 address */
 } HOST_PROGRAM;
 
 extern const HOST_PROGRAM arc_program;
@@ -116,6 +125,7 @@ void naomi_rom_put(uint32_t block, const void* data);   /* a block read ahead, i
 typedef struct NAOMI_ZIP NAOMI_ZIP;
 NAOMI_ZIP* naomi_zip_open(const char* path);    /* NULL if no zip */
 int naomi_zip_has(const NAOMI_ZIP* zip, const char* name, uint32_t size);
+uint32_t naomi_zip_crc(const NAOMI_ZIP* zip, const char* name);
 int naomi_zip_read(NAOMI_ZIP* zip, const char* name, uint8_t* dst, uint32_t size,
                    void (*step)(uint32_t done));   /* 1 when read, CRC checked; step is called as it goes */
 void naomi_zip_close(NAOMI_ZIP* zip);
@@ -184,6 +194,24 @@ extern const char* const dc_unpack_mark;    /* the file beside the files while a
 int host_dir_list(const char* dir, void (*add)(const char* name, long size));   /* a folder's files; 0 if unread */
 int dc_image_file(const char* name, uint32_t* lba, uint32_t* bytes);
 size_t dc_image_read(uint32_t lba, uint32_t bytes, uint32_t off, void* to, size_t want);
+/* the English patch (dc_eng.c): its files made from the disc's and packed in dc_eng_pack_name beside them, which,
+   mounted, is read before the disc; a file's place there, read with dc_image_read */
+extern const char* const dc_eng_pack_name;
+const char* dc_eng_pack(const char* disc_path, int n, const char* const* names, const uint8_t* const* data,
+                        const uint32_t* sizes);
+int dc_eng_mount(const char* disc_path);
+void dc_eng_unmount(void);
+int dc_eng_file(const char* name, uint32_t* lba, uint32_t* bytes);
+void dc_eng_hold(int held);         /* 1: the disc's own files read, as if the pack were not mounted */
+extern int host_english;            /* language = en: the English patch's files and text (dc_eng.c) */
+extern int host_english_found;      /* its .dcp or pack at the last Dreamcast start */
+const char* dc_eng_find(const char* disc_path);     /* a 1.2 .dcp there or beside the program, or NULL */
+const char* dc_eng_install(const char* disc_path, const char* dcp, void (*progress)(uint32_t done, uint32_t total));
+int dc_eng_ready(const char* disc_path);            /* its pack there, whole */
+const char* dc_eng_start(const char* disc_path);    /* the pack mounted for a start in English; NULL, else why not */
+int dc_eng_program(const struct HOST_PROGRAM* program);   /* the English program's tables put in the game's, at dc_init */
+const char* dc_vcdiff(const uint8_t* src, uint32_t src_n, const uint8_t* delta, uint32_t delta_n, uint8_t* out,
+                      uint32_t out_n);
 /* a disc file as the game's thread and the readers open it: from the image when it is read in place, else from the
    folder (path as dc_gd_path gives it); each handle used by one thread at a time */
 typedef struct DC_FILE DC_FILE;

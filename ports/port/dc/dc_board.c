@@ -23,6 +23,7 @@ void ADXT_Finish(void);
 static void dc_stop(void) {
     ADXT_Finish();
     dc_gd_stop();
+    dc_eng_unmount();       /* mounted again by the next start, if it is in English */
 }
 
 int dc_init(const HOST_PROGRAM* program, const char* disc_path) {
@@ -36,6 +37,13 @@ int dc_init(const HOST_PROGRAM* program, const char* disc_path) {
     if (size <= 0) {
         host_log("no 1ST_READ.BIN in %s", disc_path);
         return 0;
+    }
+    /* the English program's tables put in the game's before board_start relocates the image's words */
+    if (host_english && !dc_eng_program(program)) {
+        host_log("english: the program's English text could not be put in; Japanese");
+        host_english = 0;
+        dc_eng_unmount();
+        size = dc_gd_read_file("1ST_READ.BIN", HOST_RAM(DC_PROGRAM_ADDRESS), DC_PROGRAM_MAX);
     }
     board_at_stop(dc_stop);
     board_start(program);

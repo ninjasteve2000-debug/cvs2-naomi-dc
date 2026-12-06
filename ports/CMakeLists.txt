@@ -587,6 +587,70 @@ function(cvs2_program NAME)
         endforeach()
         set(P_SOURCES ${SOURCES})
     endif()
+    # the Dreamcast's English patch (port/dc/dc_eng.c) writes its text and tables into the game's, where
+    # port/data/strings_PROGRAM.txt and places_PROGRAM.txt list them (not on the Xbox 360, which doesn't start it)
+    set(ENGLISH_HERE OFF)
+    if(EXISTS ${PORT}/data/strings_${P_PROGRAM}.txt AND NOT XBOX360)
+        set(ENGLISH_HERE ON)
+    endif()
+    # system.c's disc table (stream_tbl, const) put in .data, so that the patch's file names and sizes can go in it:
+    # the module compiled through a copy that includes it with const defined away (named system.c, as gen_host
+    # finds a module's statics by its object's name)
+    if(ENGLISH_HERE)
+        set(SOURCES)
+        foreach(s ${P_SOURCES})
+            get_filename_component(module ${s} NAME_WE)
+            if(module STREQUAL "system")
+                get_filename_component(dir ${s} DIRECTORY)
+                file(MAKE_DIRECTORY ${OUT}/rw)
+                file(WRITE ${OUT}/rw/system.c.in "/* system.c with its const data writable (port/dc/dc_eng.c) */\n"
+                     "#define const\n#include \"${s}\"\n")
+                configure_file(${OUT}/rw/system.c.in ${OUT}/rw/system.c COPYONLY)
+                set_property(SOURCE ${OUT}/rw/system.c APPEND PROPERTY OBJECT_DEPENDS ${s})
+                set_source_files_properties(${OUT}/rw/system.c PROPERTIES INCLUDE_DIRECTORIES "${dir}")
+                get_source_file_property(defs ${s} COMPILE_DEFINITIONS)
+                if(defs)
+                    set_property(SOURCE ${OUT}/rw/system.c APPEND PROPERTY COMPILE_DEFINITIONS ${defs})
+                endif()
+                set(s ${OUT}/rw/system.c)
+            endif()
+            list(APPEND SOURCES ${s})
+        endforeach()
+        set(P_SOURCES ${SOURCES})
+    endif()
+    # the modules in port/data/strings_PROGRAM.txt with their string literals writable and padded as SHC's, for the
+    # Dreamcast's English patch (port/tools/writable_strings.py, port/dc/dc_eng.c): compiled to assembly (-S, which
+    # gcc takes over CMake's -c), rewritten, and assembled in place of their C; their code is gcc's own
+    if(ENGLISH_HERE)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PORT}/data/strings_${P_PROGRAM}.txt)
+        file(STRINGS ${PORT}/data/strings_${P_PROGRAM}.txt STR_MODULES REGEX "^[a-z]")
+        set(SOURCES)
+        set(STR_SOURCES)
+        set(STR_ASM)
+        foreach(s ${P_SOURCES})
+            get_filename_component(module ${s} NAME_WE)
+            if(module IN_LIST STR_MODULES)
+                list(APPEND STR_SOURCES ${s})
+                list(APPEND STR_ASM ${OUT}/strs/${module}.s)
+            else()
+                list(APPEND SOURCES ${s})
+            endif()
+        endforeach()
+        add_library(${NAME}_strs OBJECT ${STR_SOURCES})
+        target_include_directories(${NAME}_strs PRIVATE ${P_INCLUDES} ${GAME}/include ${PORT}/include)
+        # strcpy and strcat called, not made immediate stores, so that short literals stay literals
+        target_compile_options(${NAME}_strs PRIVATE ${GAME_OPTIONS} ${P_OPTIONS} -S -fno-builtin-strcpy -fno-builtin-strcat)
+        target_compile_definitions(${NAME}_strs PRIVATE ${P_DEFINITIONS})
+        file(GENERATE OUTPUT ${OUT}/strs_list.txt CONTENT "$<JOIN:$<TARGET_OBJECTS:${NAME}_strs>,\n>\n")
+        add_custom_command(OUTPUT ${STR_ASM}
+            COMMAND Python3::Interpreter ${PORT}/tools/writable_strings.py ${OUT}/strs_list.txt ${OUT}/strs
+                    ${UNDERSCORE}
+            DEPENDS ${NAME}_strs $<TARGET_OBJECTS:${NAME}_strs> ${PORT}/tools/writable_strings.py ${OUT}/strs_list.txt
+            COMMENT "Making the ${P_PROGRAM} program's strings writable")
+        # gcc's -x c, which CMake gives a source taken as C, undone
+        set_source_files_properties(${STR_ASM} PROPERTIES LANGUAGE C COMPILE_OPTIONS "-x;assembler" GENERATED ON)
+        set(P_SOURCES ${SOURCES} ${STR_ASM})
+    endif()
     add_library(${NAME}_game OBJECT ${P_SOURCES})
     target_include_directories(${NAME}_game PRIVATE ${P_INCLUDES} ${GAME}/include ${PORT}/include)
     target_compile_options(${NAME}_game PRIVATE ${GAME_OPTIONS} ${P_OPTIONS})
@@ -613,15 +677,23 @@ function(cvs2_program NAME)
     if(VITA)
         set(RAM_LD ${OUT}/host_ram.ld)  # the kept names in the RAM's section (port/vita/ram.ld.in)
     endif()
+    # the data the host finds by its address in the program (port/data/places_PROGRAM.txt), where there is a list
+    set(PLACES)
+    set(PLACES_FILE)
+    if(ENGLISH_HERE AND EXISTS ${PORT}/data/places_${P_PROGRAM}.txt)
+        set(PLACES_FILE ${PORT}/data/places_${P_PROGRAM}.txt)
+        set(PLACES --places=${PLACES_FILE})
+    endif()
     add_custom_command(OUTPUT ${OUT}/host_data.c ${OUT}/host_stubs.c ${OUT}/host_defsyms.rsp ${OUT}/host_rename.txt
                               ${OUT}/host_alias.rsp ${OUT}/game_objects.rsp ${RAM_LD}
         COMMAND Python3::Interpreter ${PORT}/tools/gen_host.py ${GAME} ${CMAKE_NM} ${CMAKE_OBJCOPY} ${OUT}
                 @${OUT}/game_list.txt @${OUT}/host_list.txt --program=${P_PROGRAM} --prefix=${NAME}
                 ${RAM_GEN_OPTION} --pointers=${POINTERS}/${P_POINTERS} --sources=${OUT}/sources.txt
+                ${PLACES}
                 ${UNDERSCORE}
         DEPENDS ${NAME}_game ${P_HOST} $<TARGET_OBJECTS:${NAME}_game> ${HOST_OBJECTS} ${PORT}/tools/gen_host.py
                 ${PORT}/data/stub_values.tsv ${GAME}/${P_SYMBOLS} ${GAME}/${P_SUB} ${POINTERS}/${P_POINTERS}
-                ${OUT}/game_list.txt ${OUT}/host_list.txt
+                ${OUT}/game_list.txt ${OUT}/host_list.txt ${PLACES_FILE}
         COMMENT "Finding what the ${P_PROGRAM} program uses that nothing defines")
     # the game's scene unpack goes to the host's faster one (port/nl/nl_lz.c); the test program has none
     set(WRAP_SOURCES ${PROGRAM_WRAP_SOURCES})
@@ -723,7 +795,7 @@ if(CVS2_DC OR PSP)
                                 INCLUDE_DIRECTORIES "${GAME}/include;${GAME}/src/dc")
     # what the Dreamcast adds to the board and the libraries: the disc, Shinobi and the music's player
     add_library(cvs2_dc OBJECT ${PORT}/dc/dc_board.c ${PORT}/dc/dc_gd.c ${PORT}/dc/dc_shinobi.c ${PORT}/dc/dc_adx.c
-                ${PORT}/dc/dc_vmu.c)
+                ${PORT}/dc/dc_eng.c ${PORT}/dc/dc_vcdiff.c ${PORT}/dc/dc_vmu.c)
     target_include_directories(cvs2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
     target_compile_options(cvs2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
     cvs2_program(dc PROGRAM dc SUB cvs2dc.sub SYMBOLS symbols_dc.txt POINTERS pointers_dc.tsv SOURCES ${DC_SOURCES}
@@ -750,17 +822,66 @@ function(cvs2_art DIR)
         string(REPLACE ":" ";" art ${art})
         list(GET art 0 name)
         list(GET art 1 kind)
-        # made aside and copied only when it changed, so a configure doesn't rebuild what uses it
-        execute_process(COMMAND ${Python3_EXECUTABLE} -I ${PORT}/tools/art.py ${kind} ${DIR}/art-new/${name}
-                        RESULT_VARIABLE ART_FAILED)
-        if(ART_FAILED)
-            message(FATAL_ERROR "port/tools/art.py ${kind} failed")
+        # made aside and copied only when it changed, so a configure doesn't rebuild what uses it. Your own picture
+        # of the same name in ports/my_art (icon0.png, bg.png, startup.png, border.png) stands in for the Vita's,
+        # made to its size by port/tools/my_art.py
+        # as a PNG or a JPEG (bg.png, bg.jpg or bg.jpeg, any case)
+        # (or WebP), and named STEM_fit (bg_fit.png) to show the whole picture, nothing cut
+        get_filename_component(stem ${name} NAME_WE)
+        set(MINE)
+        set(FIT)
+        foreach(ext png PNG jpg JPG jpeg JPEG webp WEBP)
+            if(NOT MINE AND EXISTS ${CMAKE_SOURCE_DIR}/my_art/${stem}_fit.${ext})
+                set(MINE ${CMAKE_SOURCE_DIR}/my_art/${stem}_fit.${ext})
+                set(FIT fit)
+            endif()
+        endforeach()
+        foreach(ext png PNG jpg JPG jpeg JPEG webp WEBP)
+            if(NOT MINE AND EXISTS ${CMAKE_SOURCE_DIR}/my_art/${stem}.${ext})
+                set(MINE ${CMAKE_SOURCE_DIR}/my_art/${stem}.${ext})
+            endif()
+        endforeach()
+        set(SIZE)
+        if(kind STREQUAL "vita-icon0")
+            set(SIZE 128 128 png8)
+        elseif(kind STREQUAL "vita-bg")
+            set(SIZE 840 500 png8)
+        elseif(kind STREQUAL "vita-startup")
+            set(SIZE 280 158 png8)
+        elseif(kind STREQUAL "vita-border")
+            set(SIZE 960 544)
+        endif()
+        # and its zoom and centre from my_art/zoom.txt, a line each: NAME ZOOM [X,Y] (icon0 1.6 0.5,0.45)
+        set(ZOOM)
+        if(SIZE AND MINE AND EXISTS ${CMAKE_SOURCE_DIR}/my_art/zoom.txt)
+            file(STRINGS ${CMAKE_SOURCE_DIR}/my_art/zoom.txt ZOOM_LINES REGEX "^[ \t]*${stem}[ \t]")
+            foreach(l ${ZOOM_LINES})
+                string(REGEX REPLACE "^[ \t]*${stem}[ \t]+([0-9.]+).*$" "\\1" z "${l}")
+                set(ZOOM zoom=${z})
+                if(l MATCHES "[ \t]([0-9.]+,[0-9.]+)[ \t]*$")
+                    list(APPEND ZOOM center=${CMAKE_MATCH_1})
+                endif()
+            endforeach()
+        endif()
+        if(SIZE AND MINE)
+            execute_process(COMMAND ${Python3_EXECUTABLE} -I ${PORT}/tools/my_art.py ${MINE} ${DIR}/art-new/${name}
+                                    ${SIZE} ${FIT} ${ZOOM}
+                            RESULT_VARIABLE ART_FAILED)
+            if(ART_FAILED)
+                message(FATAL_ERROR "port/tools/my_art.py could not use my_art/${name}")
+            endif()
+        else()
+            execute_process(COMMAND ${Python3_EXECUTABLE} -I ${PORT}/tools/art.py ${kind} ${DIR}/art-new/${name}
+                            RESULT_VARIABLE ART_FAILED)
+            if(ART_FAILED)
+                message(FATAL_ERROR "port/tools/art.py ${kind} failed")
+            endif()
         endif()
         file(COPY_FILE ${DIR}/art-new/${name} ${DIR}/${name} ONLY_IF_DIFFERENT)
         file(REMOVE ${DIR}/art-new/${name})
     endforeach()
     file(REMOVE_RECURSE ${DIR}/art-new)
-    file(GLOB ART_SOURCES ${PORT}/data/art/*)
+    file(GLOB ART_SOURCES ${PORT}/data/art/* ${CMAKE_SOURCE_DIR}/my_art/*)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PORT}/tools/art.py ${ART_SOURCES})
 endfunction()
 

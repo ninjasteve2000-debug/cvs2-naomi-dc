@@ -26,4 +26,4 @@ extern int PROGRAM_TEAM(int side, int after);
 
 const HOST_PROGRAM PROGRAM = { naomi_main, host_reloc,
                                { span_data_begin, span_data_end, span_bss_begin, span_bss_end },
-                               PROGRAM_TABLE, PROGRAM_BSS, PROGRAM_BSS_END, OTHER, PROGRAM_TEST, TEAM };
+                               PROGRAM_TABLE, PROGRAM_BSS, PROGRAM_BSS_END, OTHER, PROGRAM_TEST, TEAM, host_place };

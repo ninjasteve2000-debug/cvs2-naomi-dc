@@ -7,6 +7,9 @@
 #include "player.h"
 #include "call.h"
 #include "shinobi.h"
+#ifdef HOST_PORT
+extern void secret_all_open( void ) ;	/* every secret of the options opened (o_sub1.c) */
+#endif
 
 extern void *memset( void *s, int c, unsigned long n ) ;
 extern int soft_reset_ck( int game ) ;
@@ -192,6 +195,9 @@ void cs_main_menu01( void )
 	rp_from_end = 0 ;
 	unk_8C265250 = 0 ;
 	mode_no = 0 ;
+#ifdef HOST_PORT
+	if( host_unlock ) secret_all_open() ;	/* the host's unlock = all: every secret, as the NGP link opens them */
+#endif
 	if( option_w.edit_open ){
 		mode_max = 9 ;
 		mode_tbl = mode_tbl_9 ;

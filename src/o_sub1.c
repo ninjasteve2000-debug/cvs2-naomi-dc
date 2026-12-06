@@ -18,6 +18,9 @@ extern Sint8 net_my_side ;	/* in a network game, the side that is this console's
 extern int sprintf( char *s, const char *format, ... ) ;
 extern int rtc_date_get( SYS_RTC_DATE *date ) ;
 extern int serial_get( char *buf ) ;
+#ifdef HOST_PORT
+void secret_all_open( void ) ;	/* below: the host's unlock = all opens every secret */
+#endif
 extern void training_main( void ) ;
 
 extern char net_my_id[8] ;	/* this side's player */
@@ -932,7 +935,8 @@ void match_conf_set( void )
 		Sys->ex_col_enable[i] = col_open_bit[i] ;
 	}
 #ifdef HOST_PORT
-	if( host_unlock ){	/* both bosses and the hidden stages, for this game only: nothing is saved */
+	if( host_unlock ){	/* both bosses and the hidden stages, and every secret of the options (home_menu.c) */
+		secret_all_open() ;
 		Sys->char_enable[0] = 0xffffffff ;
 		Sys->char_enable[1] = 0xffff ;
 		Sys->stage_enable = 3 ;

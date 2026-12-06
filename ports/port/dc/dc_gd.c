@@ -984,6 +984,11 @@ DC_FILE* dc_file_open(const char* path, long* size) {
     }
     d->f = NULL;
     d->later[0] = 0;
+    /* the English patch's files first, when they are read */
+    if (strncmp(path, root, n) == 0 && path[n] == '/' && dc_eng_file(path + n + 1, &d->lba, &d->size)) {
+        *size = (long)d->size;
+        return d;
+    }
     if (dc_image_mounted()) {
         if (strncmp(path, root, n) == 0 && path[n] == '/' && dc_image_file(path + n + 1, &d->lba, &d->size)) {
             *size = (long)d->size;

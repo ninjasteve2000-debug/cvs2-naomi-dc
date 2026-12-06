@@ -783,6 +783,30 @@ int sdl_ask(const char* text) {
     }
 }
 
+/* the English patch's install (start.c): what it is doing and how far, drawn by this thread before the drawing's
+   starts */
+void vita_progress(const char* text, uint32_t done, uint32_t total) {
+    char line[700];
+    snprintf(line, sizeof line, "%s\n\n%u%%", text, (unsigned)(total > 0 ? (uint64_t)done * 100 / total : 0));
+    screen_start();
+    screen_back(line, 0);
+    screen_show();
+}
+
+/* and what went wrong, until a button; the game then starts */
+void vita_tell(const char* text) {
+    host_log("%s", text);
+    screen_start();
+    for (;;) {
+        screen_back(text, 0);
+        screen_hint("PRESS CROSS TO GO ON");
+        screen_show();
+        if (nav_read() == NAV_OK) {
+            return;
+        }
+    }
+}
+
 /* why the game stops, until a button */
 void sdl_stop(const char* text) {
     host_log("%s", text);
@@ -871,6 +895,7 @@ int main(int argc, char** argv) {
         sceKernelExitProcess(0);
         return 1;
     }
+    start_english();                /* the Dreamcast in English, with the patch's .dcp there (start.c) */
     rd_quality(config_get("render"));
     nl_tex_later = gl_lists;        /* rd_gl1 uploads a texture at its first draw */
     set_scaling();

@@ -76,6 +76,8 @@ static int ends_with(const char* name, const char* end) {
 static int seek(FILE* f, long long at) {
 #ifdef _WIN32
     return _fseeki64(f, at, SEEK_SET);
+#elif defined(__vita__)
+    return fseek(f, (long)at, SEEK_SET);   /* the disc folder's files are vita_io.c's, which wraps fseek alone */
 #else
     return fseeko(f, (off_t)at, SEEK_SET);
 #endif
@@ -752,6 +754,7 @@ const char* dc_image_unpack(const char* dir, void (*progress)(uint32_t done, uin
 const char* const dc_pack_name = "CVS2DISC.PAK";
 int dc_pack_full;
 #define PACK_TMP "CVS2DISC.TMP"
+#define ENG_TMP "CVS2ENG.TMP"
 #define PACK_STEP 128           /* sectors copied at a time */
 static const char pack_magic[12] = "CVS2 PACK 1";
 
@@ -772,16 +775,21 @@ int dc_pack_there(const char* dir) {
     return stat(path, &st) == 0;
 }
 
-/* where a pack's files are read from: the folder's files, or an image's track */
+/* where a pack's files are read from: the folder's files, an image's track, or memory (an entry's own buffer) */
 typedef struct {
     const char* dir;
     TRACK* t;
     FILE* f;
+    const uint8_t* const* mem;
 } PACK_SOURCE;
 
 /* bytes off to off + n of e (off a multiple of PACK_STEP sectors), in order */
 static int pack_take(PACK_SOURCE* s, const ENTRY* e, uint32_t off, uint8_t* buf, uint32_t n) {
     char path[1400];
+    if (s->mem != NULL) {
+        memcpy(buf, s->mem[e - entries] + off, n);
+        return 1;
+    }
     if (s->t != NULL) {
         return read_sectors(s->t, e->lba + off / SECTOR, (n + SECTOR - 1) / SECTOR, buf);
     }
@@ -869,9 +877,10 @@ static const char* pack_check(const char* path, const PACK_ENTRY* index, const u
     return NULL;
 }
 
-/* entries into dir's pack, written as CVS2DISC.TMP, read back and checked, and named CVS2DISC.PAK once whole; NULL
-   when done, else why not */
-static const char* pack_write(const char* dir, PACK_SOURCE* s, void (*progress)(uint32_t done, uint32_t total)) {
+/* entries into dir's pack name, written as tmp_name, read back and checked, and named name once whole; NULL when
+   done, else why not */
+static const char* pack_write(const char* dir, const char* name, const char* tmp_name, PACK_SOURCE* s,
+                              void (*progress)(uint32_t done, uint32_t total)) {
     char tmp[1400], path[1400];
     uint32_t index_sectors = (uint32_t)(((size_t)n_entries * sizeof(PACK_ENTRY) + SECTOR - 1) / SECTOR), sector = 0;
     uint64_t total = 0, done = 0, wall = unpack_us();
@@ -882,8 +891,8 @@ static const char* pack_write(const char* dir, PACK_SOURCE* s, void (*progress)(
     const char* err = NULL;
     FILE* f = NULL;
     int i;
-    snprintf(tmp, sizeof tmp, "%s/%s", dir, PACK_TMP);
-    snprintf(path, sizeof path, "%s/%s", dir, dc_pack_name);
+    snprintf(tmp, sizeof tmp, "%s/%s", dir, tmp_name);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
     for (i = 0; i < n_entries; i++) {
         total += entries[i].bytes;
     }
@@ -969,13 +978,16 @@ static const char* pack_write(const char* dir, PACK_SOURCE* s, void (*progress)(
     return NULL;
 }
 
-/* a name at the folder's top the pack leaves out: its own, and an unpack's mark */
+/* a name at the folder's top the pack leaves out: its own, an unpack's mark, the English patch's pack and the patch */
 static int pack_skips(const char* name) {
 #ifdef _WIN32
-    return _stricmp(name, dc_pack_name) == 0 || _stricmp(name, PACK_TMP) == 0 || _stricmp(name, dc_unpack_mark) == 0;
+#define same_name _stricmp
 #else
-    return strcasecmp(name, dc_pack_name) == 0 || strcasecmp(name, PACK_TMP) == 0 || strcasecmp(name, dc_unpack_mark) == 0;
+#define same_name strcasecmp
 #endif
+    return same_name(name, dc_pack_name) == 0 || same_name(name, PACK_TMP) == 0 || same_name(name, dc_unpack_mark) == 0 ||
+           same_name(name, dc_eng_pack_name) == 0 || same_name(name, ENG_TMP) == 0 || ends_with(name, ".dcp");
+#undef same_name
 }
 
 /* the folder's files, and those below it, as entries */
@@ -1067,8 +1079,35 @@ const char* dc_image_pack(const char* dir, void (*progress)(uint32_t done, uint3
         }
         qsort(entries, n_entries, sizeof *entries, pack_name_order);
     }
-    err = pack_write(dir, &s, progress);
+    err = pack_write(dir, dc_pack_name, PACK_TMP, &s, progress);
     track_close(&t);
+    free(entries);
+    entries = NULL;
+    n_entries = max_entries = 0;
+    return err;
+}
+
+/* ---- the English patch's files (dc_eng.c), made in memory and packed as the disc's are, into CVS2ENG.PAK beside
+   them; read before the disc's own when mounted ---- */
+
+const char* const dc_eng_pack_name = "CVS2ENG.PAK";
+
+const char* dc_eng_pack(const char* dir, int n, const char* const* names, const uint8_t* const* data,
+                        const uint32_t* sizes) {
+    PACK_SOURCE s;
+    const char* err = NULL;
+    int i;
+    memset(&s, 0, sizeof s);
+    s.mem = data;
+    n_entries = 0;
+    for (i = 0; i < n && err == NULL; i++) {
+        if (!add_entry(names[i], 0, sizes[i])) {
+            err = "out of memory";
+        }
+    }
+    if (err == NULL) {
+        err = pack_write(dir, dc_eng_pack_name, ENG_TMP, &s, NULL);
+    }
     free(entries);
     entries = NULL;
     n_entries = max_entries = 0;
@@ -1293,6 +1332,101 @@ int dc_image_file(const char* name, uint32_t* lba, uint32_t* bytes) {
     return 1;
 }
 
+/* the English patch's pack: its files' places are ENG_LBA and its sector */
+#define ENG_LBA 0x80000000u
+static FILE* eng_f;
+static ENTRY* eng_names;
+static int n_eng;
+
+void dc_eng_unmount(void) {
+    if (eng_f != NULL) {
+        fclose(eng_f);
+    }
+    free(eng_names);
+    eng_f = NULL;
+    eng_names = NULL;
+    n_eng = 0;
+}
+
+int dc_eng_mount(const char* dir) {
+    char path[1400];
+    PACK_HEAD head;
+    PACK_ENTRY* index = NULL;
+    long long end;
+    uint32_t i;
+    dc_eng_unmount();
+    snprintf(path, sizeof path, "%s/%s", dir, dc_eng_pack_name);
+    if ((eng_f = fopen(path, "rb")) == NULL) {
+        return 0;
+    }
+#ifdef _WIN32
+    end = _fseeki64(eng_f, 0, SEEK_END) == 0 ? _ftelli64(eng_f) : -1;
+#elif defined(__vita__)
+    end = fseek(eng_f, 0, SEEK_END) == 0 ? (long long)ftell(eng_f) : -1;
+#else
+    end = fseeko(eng_f, 0, SEEK_END) == 0 ? (long long)ftello(eng_f) : -1;
+#endif
+    if (seek(eng_f, 0) != 0 || fread(&head, sizeof head, 1, eng_f) != 1 ||
+        memcmp(head.magic, pack_magic, sizeof head.magic) != 0 || head.files == 0 || head.files > 256 ||
+        head.index_sectors != (head.files * sizeof *index + SECTOR - 1) / SECTOR ||
+        (index = malloc((size_t)head.index_sectors * SECTOR)) == NULL || seek(eng_f, SECTOR) != 0 ||
+        fread(index, SECTOR, head.index_sectors, eng_f) != head.index_sectors ||
+        (eng_names = malloc((size_t)head.files * sizeof *eng_names)) == NULL) {
+        goto fail;
+    }
+    for (i = 0; i < head.files; i++) {
+        const PACK_ENTRY* e = &index[i];
+        if (memchr(e->name, 0, sizeof e->name) == NULL || (long long)e->sector * SECTOR + e->bytes > end) {
+            goto fail;
+        }
+        memcpy(eng_names[i].name, e->name, sizeof e->name);
+        eng_names[i].lba = ENG_LBA | e->sector;
+        eng_names[i].bytes = e->bytes;
+    }
+    free(index);
+    n_eng = (int)head.files;
+    qsort(eng_names, n_eng, sizeof *eng_names, by_name);
+    if (!dc_image_mounted()) {
+        disc_lock_init();
+    }
+    host_log("disc: %s read before the disc's files, %d files", path, n_eng);
+    return 1;
+fail:
+    host_log("disc: %s is not a whole pack, not read", path);
+    free(index);
+    dc_eng_unmount();
+    return 0;
+}
+
+static int eng_held;
+
+void dc_eng_hold(int held) {
+    eng_held = held;
+}
+
+int dc_eng_file(const char* name, uint32_t* lba, uint32_t* bytes) {
+    ENTRY key;
+    const ENTRY* e;
+    if (eng_names == NULL || eng_held || strlen(name) >= sizeof key.name) {
+        return 0;
+    }
+    strcpy(key.name, name);
+    if ((e = bsearch(&key, eng_names, n_eng, sizeof *eng_names, by_name)) == NULL) {
+        return 0;
+    }
+    *lba = e->lba;
+    *bytes = e->bytes;
+    return 1;
+}
+
+static size_t eng_read(uint32_t lba, uint32_t off, void* to, size_t want) {
+    size_t got;
+    DISC_LOCK();
+    got = eng_f != NULL && seek(eng_f, (long long)(lba & ~ENG_LBA) * SECTOR + off) == 0 ? fread(to, 1, want, eng_f) : 0;
+    DISC_UNLOCK();
+    return got;
+}
+
 size_t dc_image_read(uint32_t lba, uint32_t bytes, uint32_t off, void* to, size_t want) {
     uint8_t* out = to;
     size_t got = 0;
@@ -1300,6 +1434,9 @@ size_t dc_image_read(uint32_t lba, uint32_t bytes, uint32_t off, void* to, size_
         return 0;
     }
     want = want < bytes - off ? want : bytes - off;
+    if (lba & ENG_LBA) {
+        return eng_read(lba, off, to, want);
+    }
     while (got < want) {
         uint32_t at = off + (uint32_t)got, skip = at % SECTOR, k;
         size_t n;

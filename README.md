@@ -45,6 +45,15 @@ Installing in PS Vita / PSTV
 3. Copy that "cvs2" folder into ux0:data/ on the Vita (VitaShell's USB or FTP), so that
    you have ux0:data/cvs2/disc/1ST_READ.BIN and the rest.
 
+4. Optional, to play in English: download the .dcp file of Derek Pascarella's English
+   patch, release 1.2:
+
+       https://github.com/DerekPascarella/Capcomvs.SNK2-EnglishPatchDreamcast/releases/tag/1.2
+
+   and copy it into ux0:data/cvs2/disc/ (don't patch your disc image with it). The next
+   start installs it once (a few seconds, about 5 MB, into CVS2ENG.PAK) and the game is
+   in English from then on. language = ja in cvs2.cfg goes back to Japanese.
+
 The game reads the files loose only: disc images (CUE, BIN, GDI, ISO, CHD) are not read
 on the Vita, as loose files load fastest. Without the files, the game says what is missing.
 
@@ -65,7 +74,7 @@ Files on the Vita / PSTV
 ------------------------
 
   ux0:data/cvs2/disc/      the disc's files
-  ux0:data/cvs2/cvs2.cfg   settings (optional; scale = fit / integer / stretch, pillars = off)
+  ux0:data/cvs2/cvs2.cfg   settings (optional; scale = fit / integer / stretch, pillars = off, language = ja)
   ux0:data/cvs2/env.txt    switches, one NAME=value a line (optional)
   ux0:data/cvs2/cvs2.log   the last run's log (send it with a bug report)
   ux0:data/cvs2/vmu_save_A1.bin   the memory card

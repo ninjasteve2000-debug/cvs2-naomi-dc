@@ -1,0 +1,6 @@
+# Zoom into a picture before it is made into the Vita's (one line each): NAME ZOOM [X,Y]
+#   ZOOM: 1 is the whole picture; 1.5 uses the middle two-thirds, so what is there is bigger
+#   X,Y: where to zoom in, from 0,0 (top left) to 1,1 (bottom right); 0.5,0.5 (the middle) if left out
+# The bubble (icon0) is shown as a circle cut from its square: zoom in so the logo fills it.
+# Delete a line, or put # in front of it, to use that picture as it is. Build again after a change.
+icon0 1.5 0.5,0.5

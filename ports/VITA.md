@@ -63,6 +63,30 @@ On the Dreamcast, the six buttons are its pad's X Y L A B R, in that order. A PS
   (`border.png` in the VPK, made by port/tools/art.py vita-border, lined up with the picture at `scale = fit`). A
   960x544 PNG of your own as `ux0:data/cvs2/border.png` replaces it; `pillars = off` leaves the borders black.
 - `sound_limit = off` lets the sound clip as the arcade board's own mix does (on by default, as on the handhelds).
+- `unlock = all` opens everything the Dreamcast version has to win: Shin Akuma and God Rugal, the two hidden stages,
+  the groove edit mode and its option, each side's settings page, the bosses' code and edited grooves past 4000
+  points (the game's own secret_all_open, as its Neo Geo Pocket link opens them). Your memory card saves the opened
+  options with the rest of the settings.
+- `language = ja` plays in Japanese even with the English patch installed (below); `en`, or no `language`, plays in
+  English when it is there.
+
+### English
+
+The game plays in English with Derek Pascarella's English translation patch, release 1.2
+(https://github.com/DerekPascarella/Capcomvs.SNK2-EnglishPatchDreamcast/releases/tag/1.2). Download its `.dcp` (the
+Universal Dreamcast Patcher file) and put it in `ux0:data/cvs2/disc/` or `ux0:data/cvs2/`; don't patch the disc. At
+the next start the game applies the patch to the disc's files, checks each against the patch's own result, and keeps
+them in `ux0:data/cvs2/disc/CVS2ENG.PAK` (about 5 MB); a screen shows how far it is. The disc's files stay as they are,
+and the `.dcp` can be removed after. The menus, the command lists, the win quotes, the story's lines and the endings
+are the patch's; the mode select keeps the network mode as the disc has it (the patch's Bonus Mode is not taken). The
+patch is for the Japanese disc, 1.001, as Redump has it: with any other, the game says why and plays in Japanese.
+`CVS2_LANG=ja` in env.txt does as `language = ja` does. The log says what was found and used (`english:` lines).
+(port/dc/dc_eng.c; the Xbox 360 build doesn't take the patch yet.)
+
+- Your own art: pictures named `icon0.png` (the bubble), `bg.png` (the LiveArea's ground), `startup.png` (its Start
+  button) or `border.png` (the edges beside the picture) in `ports/my_art/` take the place of the build's at the next
+  build, scaled to fill their size and cut from the middle, and made 8-bit where the Vita needs it
+  (`port/tools/my_art.py`, Pillow); `ports/my_art/README.txt` has the sizes.
 
 env.txt switches:
 

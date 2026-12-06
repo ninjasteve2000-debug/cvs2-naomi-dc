@@ -719,6 +719,69 @@ static int unpack_disc(const char* dir) {
 }
 #endif
 
+#if defined(CVS2_DC) && defined(__vita__)
+/* Derek Pascarella's English translation patch, release 1.2 (port/dc/dc_eng.c): its .dcp in the disc folder or in
+   ux0:data/cvs2 is applied once to the disc's files, into CVS2ENG.PAK beside them, and the game plays in English.
+   env.txt's CVS2_LANG, else cvs2.cfg's language: ja plays in Japanese; en, or nothing set, in English when the patch
+   is there */
+static const char* eng_doing;
+
+static void eng_progress(uint32_t done, uint32_t total) {
+    vita_progress(eng_doing, done, total);
+}
+
+static void english(const char* dir) {
+    const char* env = getenv("CVS2_LANG");
+    const char* lang = env != NULL ? env : config_get("language");
+    const char* err;
+    static char text[1200];
+    host_english = 0;
+    dc_eng_unmount();
+    if (lang != NULL && strcmp(lang, "en") != 0) {
+        host_log("english: language = %s: Japanese", lang);
+        return;
+    }
+    if (!dc_eng_ready(dir)) {
+        const char* dcp = dc_eng_find(dir);
+        if (dcp == NULL) {
+            host_log("english: no English patch 1.2 (.dcp) in %s or %s: Japanese", dir, DATA_DIR);
+            return;
+        }
+        host_log("english: %s found: installing it", dcp);
+        snprintf(text, sizeof text,
+                 "INSTALLING THE ENGLISH PATCH\n\nDerek Pascarella's English translation (1.2) is applied to the "
+                 "disc's files, once, into %s (about 5 MB). The disc's own files are not changed.",
+                 dc_eng_pack_name);
+        eng_doing = text;
+        vita_progress(eng_doing, 0, 1);
+        if ((err = dc_eng_install(dir, dcp, eng_progress)) != NULL) {
+            snprintf(text, sizeof text,
+                     "The English patch could not be installed: %s.\n\nThe game plays in Japanese. It needs the .dcp of "
+                     "release 1.2 and the files of the Japanese disc (T-1249M) as cvs2-extract writes them. Remove the .dcp to "
+                     "stop this message.",
+                     err);
+            vita_tell(text);
+            return;
+        }
+    }
+    if ((err = dc_eng_start(dir)) != NULL) {
+        host_log("english: %s; Japanese", err);
+        return;
+    }
+    host_log("english: Derek Pascarella's English patch 1.2, from %s", dc_eng_pack_name);
+}
+
+static int english_done;
+
+/* once, for the Dreamcast, before the drawing's thread starts (main_vita.c) */
+void start_english(void) {
+    if (mode == DC && path[DC] != NULL && !english_done) {
+        english_done = 1;
+        english(path[DC]);
+    }
+}
+#endif
+
 #if defined(CVS2_ARCADE) && defined(CVS2_MISTER)
 /* The CHD decrypted once into SNKGD_SL.BIN, so the game's reads are a file's, with no decompression or DES: beside
    the CHD, else on the SD card in the game's own folder (the CHD's drive read-only or full), with a bar on the OSD. CVS2_ARC_CHD=1 reads the CHD in place instead, even with the
@@ -883,6 +946,9 @@ int start_game(void) {
         if (!dc_image_mounted() && (CARD_ON_IMAGE || dc_image_find(path[mode]) == NULL) && pack_on(path[mode], 0)) {
             pack_disc(path[mode]);
         }
+#endif
+#ifdef __vita__
+        start_english();    /* done already, as main_vita.c asks first */
 #endif
         HOST_CRUMB("host_keep_program");
         host_keep_program(&dc_program);

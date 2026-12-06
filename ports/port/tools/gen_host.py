@@ -1,7 +1,7 @@
 """Write the C a host build needs for what the game's objects (the first OBJDIR) use and no object defines.
 
 usage: gen_host.py DECOMP NM OBJCOPY OUTDIR OBJDIR... [--program=arcade|test|dc] [--prefix=NAME] [--underscore]
-                   [--ram-base=ADDRESS | --ram-symbol=NAME] [--pointers=FILE] [--sources=FILE]
+                   [--ram-base=ADDRESS | --ram-symbol=NAME] [--pointers=FILE] [--sources=FILE] [--places=FILE]
 
 An OBJDIR may be @FILE, a list of objects one to a line: the build's own list, which leaves out the objects
 of modules the decomp no longer has.
@@ -21,6 +21,8 @@ is found by its row in symbols.txt, or, for a routine with none, by its place am
 between two that have one (the C's routines are in the ROM's order), and is made global under a name of its
 own in a copy of its object (OUTDIR/obj), so that the word can be moved to it. game_objects.rsp lists the
 game's objects, copies or not. With --prefix the program's kept names take the prefix (host_rename.txt).
+The C's data named in --places (a name, and its address where no row gives one) is listed by its address in the
+program (host_place), a static made global as above.
 No game data is written.
 """
 import bisect
@@ -379,6 +381,29 @@ def main():
         relocs.append((ram(at), t[0], t[1]))
         extern.add(t[0])
 
+    # --places: the C's data the host finds by its address in the program (port/dc/dc_eng.c's), by the name its
+    # row gives or the address the list gives, global or static (made global as above)
+    places = []
+    if "places" in opts:
+        local = read_locals(game_lines, underscore)
+        for line in open(opts["places"]):
+            p = line.split("#")[0].split()
+            if not p:
+                continue
+            n = p[0]
+            a = int(p[1], 16) if len(p) > 1 else syms.get(n, next((a for (_, s), a in static_rows.items() if s == n), None))
+            if a is None:
+                sys.exit(f"gen_host: {n} in {opts['places']} has no address")
+            if n in defined:
+                g = n
+            else:
+                objs = [o for o, ls in local.items() if any(k in "dbr" and s == n for k, s in ls)]
+                if len(objs) != 1:
+                    sys.exit(f"gen_host: {n} in {opts['places']} is in {len(objs)} objects")
+                g = made.setdefault((objs[0], n), f"port_static_{module_of(objs[0])}_{n}".replace(".", "_"))
+            places.append((a, g))
+            extern.add(g)
+
     # the statics the data points at, made global in copies of their objects
     (out / "obj").mkdir(exist_ok=True)
     by_obj = {}
@@ -410,6 +435,9 @@ def main():
             c.append(f"    {{ {ram_c(at)}, {ram_c(toff)} }},")
         else:
             c.append(f"    {{ {ram_c(at)}, {t} + {toff:#x} }},")
+    c += ["    { 0, 0 }", "};", "", "const HOST_PLACE host_place[] = {"]
+    for a, g in sorted(places):
+        c.append(f"    {{ {a:#010x}u, {g} }},")
     c += ["    { 0, 0 }", "};", ""]
     (out / "host_data.c").write_text("\n".join(c), newline="\n")
 
